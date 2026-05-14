@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Local HTML Text Editor</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23d9471f' rx='6'/%3E%3Cpath d='M8 9h16v4H12v3h11v4H12v3h12v4H8z' fill='white'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800&family=Manrope:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #f3efe5;
+        --panel: rgba(255, 255, 255, 0.88);
+        --panel-strong: #fffdfa;
+        --ink: #151515;
+        --muted: #6c665f;
+        --line: rgba(21, 21, 21, 0.12);
+        --accent: #d9471f;
+        --accent-soft: rgba(217, 71, 31, 0.12);
+        --shadow: 0 20px 60px rgba(34, 24, 18, 0.14);
+        --radius: 18px;
+        --title: clamp(1.8rem, 3vw, 3rem);
+        --body: clamp(0.92rem, 1.2vw, 1rem);
+        --small: clamp(0.75rem, 0.95vw, 0.86rem);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        font-family: "Manrope", sans-serif;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(217, 71, 31, 0.18), transparent 30%),
+          linear-gradient(135deg, #f6f1e7 0%, #ece7de 55%, #e4ddd2 100%);
+        overflow: hidden;
+      }
+
+      body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background-image:
+          linear-gradient(var(--line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 36px 36px;
+        opacity: 0.28;
+      }
+
+      .app {
+        position: relative;
+        z-index: 1;
+        display: grid;
+        grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+        gap: 20px;
+        height: 100dvh;
+        padding: 20px;
+      }
+
+      .panel,
+      .preview-shell {
+        min-height: 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(14px);
+      }
+
+      .panel {
+        display: flex;
+        flex-direction: column;
+        padding: 24px;
+        gap: 18px;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+      }
+
+      .panel::-webkit-scrollbar {
+        width: 10px;
+      }
+
+      .panel::-webkit-scrollbar-thumb {
+        background: rgba(21, 21, 21, 0.16);
+        border-radius: 999px;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--accent);
+        font-size: var(--small);
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+      }
+
+      .eyebrow::before {
+        content: "";
+        width: 28px;
+        height: 4px;
+        background: var(--accent);
+      }
+
+      h1 {
+        margin: 0;
+        font-family: "Archivo", sans-serif;
+        font-size: var(--title);
+        line-height: 0.95;
+      }
+
+      .title-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .maker-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: var(--small);
+        font-weight: 800;
+        line-height: 1;
+        box-shadow: 0 10px 28px rgba(217, 71, 31, 0.24);
+      }
+
+      .summary,
+      .hint,
+      .status-text,
+      .meta-list {
+        font-size: var(--body);
+        line-height: 1.45;
+        color: var(--muted);
+      }
+
+      .drop-zone {
+        position: relative;
+        border: 1.5px dashed rgba(21, 21, 21, 0.2);
+        border-radius: 16px;
+        background: var(--panel-strong);
+        padding: 18px;
+        transition:
+          border-color 0.2s ease,
+          background 0.2s ease,
+          transform 0.2s ease;
+      }
+
+      .drop-zone.dragging {
+        border-color: var(--accent);
+        background: rgba(255, 255, 255, 0.98);
+        transform: translateY(-1px);
+      }
+
+      .drop-zone input {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        cursor: pointer;
+      }
+
+      .drop-title {
+        font-family: "Archivo", sans-serif;
+        font-size: 1rem;
+        margin-bottom: 8px;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      .actions button,
+      .secondary-row button {
+        appearance: none;
+        border: 1px solid var(--ink);
+        border-radius: 14px;
+        background: #fffdf9;
+        color: var(--ink);
+        font: inherit;
+        font-weight: 700;
+        padding: 12px 14px;
+        cursor: pointer;
+        transition:
+          background 0.2s ease,
+          color 0.2s ease,
+          border-color 0.2s ease,
+          transform 0.2s ease;
+      }
+
+      .actions button:hover,
+      .secondary-row button:hover {
+        transform: translateY(-1px);
+      }
+
+      .actions button.primary,
+      .secondary-row button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      .actions button:disabled,
+      .secondary-row button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+        transform: none;
+      }
+
+      .secondary-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      .meta-card {
+        border-top: 4px solid var(--accent);
+        border-radius: 14px;
+        background: var(--panel-strong);
+        padding: 16px;
+      }
+
+      .meta-card strong {
+        display: block;
+        font-family: "Archivo", sans-serif;
+        font-size: 0.95rem;
+        margin-bottom: 8px;
+      }
+
+      .meta-list {
+        display: grid;
+        gap: 8px;
+      }
+
+      .style-panel {
+        display: grid;
+        gap: 12px;
+      }
+
+      .style-grid {
+        display: grid;
+        gap: 12px;
+      }
+
+      .style-row {
+        display: grid;
+        gap: 8px;
+      }
+
+      .style-row.compact {
+        gap: 6px;
+      }
+
+      .style-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .style-row label,
+      .style-label {
+        color: var(--muted);
+        font-size: var(--small);
+        font-weight: 700;
+      }
+
+      .style-actions,
+      .align-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .style-actions.two {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .style-actions button,
+      .align-actions button {
+        appearance: none;
+        border: 1px solid var(--ink);
+        border-radius: 12px;
+        background: #fffdf9;
+        color: var(--ink);
+        font: inherit;
+        font-size: var(--small);
+        font-weight: 800;
+        padding: 10px 12px;
+        cursor: pointer;
+      }
+
+      .style-actions.single {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .style-actions button.active,
+      .align-actions button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+
+      .style-actions button:disabled,
+      .align-actions button:disabled,
+      .style-input:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      .style-input {
+        width: 100%;
+        min-height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fffdf9;
+        padding: 8px 10px;
+        font: inherit;
+      }
+
+      .style-current {
+        color: var(--muted);
+        font-size: var(--small);
+      }
+
+      .style-value {
+        color: var(--accent);
+        font-size: var(--small);
+        font-weight: 800;
+        text-align: right;
+        min-width: 48px;
+      }
+
+      .preview-shell {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .preview-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-bottom: 1px solid var(--line);
+        padding: 14px 18px;
+        background: rgba(255, 253, 249, 0.92);
+      }
+
+      .preview-topbar strong {
+        font-family: "Archivo", sans-serif;
+        font-size: 0.96rem;
+      }
+
+      .preview-meta {
+        color: var(--muted);
+        font-size: var(--small);
+      }
+
+      .preview-frame {
+        flex: 1;
+        min-height: 0;
+        background: linear-gradient(180deg, rgba(255,255,255,0.7), rgba(249,247,242,0.9));
+      }
+
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: white;
+      }
+
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 12px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: var(--small);
+        font-weight: 800;
+      }
+
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 980px) {
+        body {
+          overflow: auto;
+        }
+
+        .app {
+          grid-template-columns: 1fr;
+          height: auto;
+          min-height: 100%;
+        }
+
+        .panel {
+          overflow: visible;
+        }
+
+        .preview-shell {
+          min-height: 72vh;
+        }
+      }
+
+      @media (max-height: 900px) {
+        .panel {
+          padding: 18px;
+          gap: 14px;
+        }
+
+        .meta-card {
+          padding: 14px;
+        }
+
+        .drop-zone {
+          padding: 14px;
+        }
+
+        .style-grid {
+          gap: 10px;
+        }
+      }
+
+      @media (max-width: 760px) {
+        .style-actions,
+        .align-actions {
+          gap: 6px;
+        }
+
+        .style-actions button,
+        .align-actions button {
+          padding: 10px 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="panel">
+        <div class="eyebrow">Local Editing Tool</div>
+        <div class="title-row">
+          <h1>本地 HTML 文字编辑器</h1>
+          <div class="maker-tag">赛博罐子出品</div>
+        </div>
+        <div class="summary">
+          载入本地 HTML 文件，在浏览器里直接修改文字，再导出成新的 HTML。
+        </div>
+
+        <label class="drop-zone" id="dropZone">
+          <input id="fileInput" type="file" accept=".html,.htm,text/html" />
+          <div class="drop-title">导入本地 HTML</div>
+          <div class="hint">点击选择文件，或把 HTML 文件拖到这里。工具不会覆盖原文件。</div>
+        </label>
+
+        <div class="actions">
+          <button class="primary" id="editToggle" disabled>进入编辑</button>
+          <button id="saveButton" disabled>保存快照</button>
+        </div>
+
+        <div class="secondary-row">
+          <button class="primary" id="exportButton" disabled>导出 HTML</button>
+          <button id="resetButton" disabled>重置修改</button>
+        </div>
+
+        <div class="meta-card">
+          <strong>当前状态</strong>
+          <div class="status-text" id="statusText">等待载入 HTML 文件。</div>
+        </div>
+
+        <div class="meta-card">
+          <strong>当前文件</strong>
+          <div class="meta-list" id="metaList">
+            <div>文件名：未载入</div>
+            <div>可编辑节点：0</div>
+            <div>本地快照：未保存</div>
+          </div>
+        </div>
+
+        <div class="meta-card style-panel">
+          <strong>文本样式</strong>
+          <div class="style-current" id="selectionStatus">未选中文本块</div>
+          <div class="style-grid">
+            <div class="style-row compact">
+              <div class="style-head">
+                <div class="style-label">字号</div>
+                <div class="style-value" id="fontSizeValue"></div>
+              </div>
+              <div class="style-actions two">
+                <button id="fontDown" disabled>A-</button>
+                <button id="fontUp" disabled>A+</button>
+              </div>
+            </div>
+
+            <div class="style-row">
+              <div class="style-label">字重</div>
+              <div class="style-actions two">
+                <button id="weightNormal" disabled>常规</button>
+                <button id="weightBold" disabled>加粗</button>
+              </div>
+            </div>
+
+            <div class="style-row">
+              <label for="colorInput">文字颜色</label>
+              <input class="style-input" id="colorInput" type="color" value="#151515" disabled />
+            </div>
+
+            <div class="style-row">
+              <div class="style-label">对齐方式</div>
+              <div class="align-actions">
+                <button id="alignLeft" data-align="left" disabled>左</button>
+                <button id="alignCenter" data-align="center" disabled>中</button>
+                <button id="alignRight" data-align="right" disabled>右</button>
+              </div>
+            </div>
+
+            <div class="style-row">
+              <div class="style-actions single">
+                <button id="resetTextStyle" disabled>恢复默认样式</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hint">
+          编辑模式下可直接点文字修改。`Ctrl+S` 或 `Cmd+S` 保存当前快照。导出时会自动移除编辑状态，只保留修改后的内容。
+        </div>
+      </aside>
+
+      <section class="preview-shell">
+        <div class="preview-topbar">
+          <div>
+            <strong>Preview</strong>
+            <div class="preview-meta" id="previewMeta">尚未载入内容</div>
+          </div>
+          <div class="pill" id="modePill">View Mode</div>
+        </div>
+        <div class="preview-frame">
+          <iframe id="previewFrame" title="HTML preview sandbox"></iframe>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      class LocalHtmlTextEditor {
+        constructor() {
+          this.storagePrefix = "local-html-editor::";
+          this.fileName = "";
+          this.originalHtml = "";
+          this.isEditMode = false;
+          this.isLoaded = false;
+          this.selectedNode = null;
+          this.editableSelector = [
+            "h1", "h2", "h3", "h4", "h5", "h6",
+            "p", "li", "blockquote", "figcaption",
+            "td", "th", "caption",
+            "span", "small", "strong", "em", "a"
+          ].join(",");
+          this.frame = document.getElementById("previewFrame");
+          this.fileInput = document.getElementById("fileInput");
+          this.dropZone = document.getElementById("dropZone");
+          this.editToggle = document.getElementById("editToggle");
+          this.saveButton = document.getElementById("saveButton");
+          this.exportButton = document.getElementById("exportButton");
+          this.resetButton = document.getElementById("resetButton");
+          this.statusText = document.getElementById("statusText");
+          this.metaList = document.getElementById("metaList");
+          this.previewMeta = document.getElementById("previewMeta");
+          this.modePill = document.getElementById("modePill");
+          this.selectionStatus = document.getElementById("selectionStatus");
+          this.fontDown = document.getElementById("fontDown");
+          this.fontUp = document.getElementById("fontUp");
+          this.fontSizeValue = document.getElementById("fontSizeValue");
+          this.weightNormal = document.getElementById("weightNormal");
+          this.weightBold = document.getElementById("weightBold");
+          this.colorInput = document.getElementById("colorInput");
+          this.resetTextStyle = document.getElementById("resetTextStyle");
+          this.alignButtons = Array.from(document.querySelectorAll("[data-align]"));
+          this.bindEvents();
+          this.renderMeta(0, false);
+          this.updateStyleControls();
+        }
+
+        bindEvents() {
+          this.fileInput.addEventListener("change", (event) => {
+            const file = event.target.files?.[0];
+            if (file) this.loadFile(file);
+          });
+
+          this.dropZone.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            this.dropZone.classList.add("dragging");
+          });
+
+          this.dropZone.addEventListener("dragleave", () => {
+            this.dropZone.classList.remove("dragging");
+          });
+
+          this.dropZone.addEventListener("drop", (event) => {
+            event.preventDefault();
+            this.dropZone.classList.remove("dragging");
+            const file = event.dataTransfer?.files?.[0];
+            if (file) this.loadFile(file);
+          });
+
+          this.editToggle.addEventListener("click", () => this.toggleEditMode());
+          this.saveButton.addEventListener("click", () => this.saveSnapshot());
+          this.exportButton.addEventListener("click", () => this.exportHtml());
+          this.resetButton.addEventListener("click", () => this.resetSnapshot());
+          this.fontDown.addEventListener("click", () => this.adjustFontSize(-2));
+          this.fontUp.addEventListener("click", () => this.adjustFontSize(2));
+          this.weightNormal.addEventListener("click", () => this.applyFontWeight("400"));
+          this.weightBold.addEventListener("click", () => this.applyFontWeight("700"));
+          this.colorInput.addEventListener("input", (event) => this.applyColor(event.target.value));
+          this.resetTextStyle.addEventListener("click", () => this.resetSelectedTextStyle());
+          this.alignButtons.forEach((button) => {
+            button.addEventListener("click", () => this.applyTextAlign(button.dataset.align));
+          });
+
+          window.addEventListener("keydown", (event) => {
+            if (!this.isLoaded) return;
+
+            const activeDoc = this.getFrameDocument();
+            const activeElement = activeDoc?.activeElement;
+            const editingText = activeElement?.getAttribute?.("contenteditable") === "true";
+
+            if ((event.key === "e" || event.key === "E") && !editingText && !event.metaKey && !event.ctrlKey && !event.altKey) {
+              event.preventDefault();
+              this.toggleEditMode();
+            }
+
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+              event.preventDefault();
+              this.saveSnapshot();
+            }
+          });
+        }
+
+        async loadFile(file) {
+          this.fileName = file.name;
+          this.status("正在读取本地 HTML...");
+          const html = await file.text();
+          this.originalHtml = html;
+          this.isLoaded = true;
+          this.isEditMode = false;
+          this.loadIntoFrame(this.getSavedSnapshot() || this.originalHtml);
+        }
+
+        loadIntoFrame(html) {
+          this.frame.srcdoc = html;
+          this.frame.onload = () => {
+            this.selectedNode = null;
+            this.prepareFrameDocument();
+            const editableCount = this.annotateEditableNodes();
+            this.toggleFrameEditState(false);
+            this.updateButtons();
+            this.updateStyleControls();
+            this.renderMeta(editableCount, Boolean(this.getSavedSnapshot()));
+            this.previewMeta.textContent = `${this.fileName || "未命名文件"} · ${editableCount} 个可编辑文本节点`;
+            this.modePill.textContent = "View Mode";
+            this.status(`已载入 ${this.fileName || "HTML 文件"}。可进入编辑模式。`);
+          };
+        }
+
+        prepareFrameDocument() {
+          const doc = this.getFrameDocument();
+          if (!doc) return;
+
+          const style = doc.createElement("style");
+          style.id = "local-html-editor-style";
+          style.textContent = `
+            [data-editor-target="true"][contenteditable="true"] {
+              outline: 1px dashed rgba(217, 71, 31, 0.8);
+              outline-offset: 2px;
+              cursor: text;
+            }
+            [data-editor-target="true"][contenteditable="true"]:focus {
+              outline: 2px solid rgba(217, 71, 31, 0.95);
+              background: rgba(255, 247, 241, 0.92);
+            }
+            [data-editor-target="true"][data-editor-selected="true"] {
+              box-shadow: 0 0 0 3px rgba(217, 71, 31, 0.22);
+              background: rgba(255, 244, 237, 0.76);
+            }
+          `;
+          doc.head.appendChild(style);
+
+          doc.addEventListener("keydown", (event) => {
+            const target = event.target;
+            const isEditingText = target?.getAttribute?.("contenteditable") === "true";
+            if (!isEditingText) return;
+
+            const blockedKeys = [
+              " ",
+              "ArrowUp",
+              "ArrowDown",
+              "ArrowLeft",
+              "ArrowRight",
+              "PageUp",
+              "PageDown",
+              "Home",
+              "End"
+            ];
+
+            if (blockedKeys.includes(event.key)) {
+              event.stopPropagation();
+            }
+          }, true);
+        }
+
+        annotateEditableNodes() {
+          const doc = this.getFrameDocument();
+          if (!doc) return 0;
+
+          const nodes = Array.from(doc.body.querySelectorAll(this.editableSelector))
+            .filter((node) => node.children.length === 0 || Array.from(node.childNodes).some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim()));
+
+          nodes.forEach((node, index) => {
+            node.dataset.editorTarget = "true";
+            node.dataset.editorId = `node-${String(index + 1).padStart(4, "0")}`;
+          });
+
+          nodes.forEach((node) => {
+            node.addEventListener("input", () => {
+              this.modePill.textContent = "Unsaved Changes";
+              if (node === this.selectedNode) this.updateStyleControls();
+            });
+            node.addEventListener("focus", () => {
+              if (this.isEditMode) this.selectNode(node);
+            });
+            node.addEventListener("click", () => {
+              if (this.isEditMode) this.selectNode(node);
+            });
+          });
+
+          return nodes.length;
+        }
+
+        toggleEditMode(forceState) {
+          if (!this.isLoaded) return;
+          this.isEditMode = typeof forceState === "boolean" ? forceState : !this.isEditMode;
+          this.toggleFrameEditState(this.isEditMode);
+          if (!this.isEditMode) {
+            this.selectNode(null);
+          }
+          this.modePill.textContent = this.isEditMode ? "Edit Mode" : "View Mode";
+          this.editToggle.textContent = this.isEditMode ? "退出编辑" : "进入编辑";
+          this.status(this.isEditMode ? "编辑模式已开启。直接点击预览区里的文字即可修改。" : "已退出编辑模式。");
+          this.updateStyleControls();
+        }
+
+        toggleFrameEditState(enabled) {
+          const doc = this.getFrameDocument();
+          if (!doc) return;
+
+          doc.querySelectorAll('[data-editor-target="true"]').forEach((node) => {
+            if (enabled) {
+              node.setAttribute("contenteditable", "true");
+              node.setAttribute("spellcheck", "false");
+            } else {
+              node.removeAttribute("contenteditable");
+              node.removeAttribute("spellcheck");
+            }
+          });
+        }
+
+        saveSnapshot() {
+          if (!this.isLoaded) return;
+          const html = this.buildCleanHtml();
+          localStorage.setItem(this.getStorageKey(), html);
+          this.renderMeta(this.getEditableCount(), true);
+          this.modePill.textContent = this.isEditMode ? "Saved" : "View Mode";
+          this.status("当前修改已保存到浏览器本地快照。刷新页面后仍可恢复。");
+        }
+
+        exportHtml() {
+          if (!this.isLoaded) return;
+          const html = this.buildCleanHtml();
+          const blob = new Blob([html], { type: "text/html" });
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = this.fileName.replace(/\.html?$/i, "") + "-edited.html";
+          link.click();
+          URL.revokeObjectURL(link.href);
+          this.status("已导出修改后的 HTML。");
+        }
+
+        resetSnapshot() {
+          if (!this.isLoaded) return;
+          localStorage.removeItem(this.getStorageKey());
+          this.isEditMode = false;
+          this.loadIntoFrame(this.originalHtml);
+          this.status("已清除本地快照，恢复到原始 HTML。");
+        }
+
+        buildCleanHtml() {
+          const doc = this.getFrameDocument();
+          const clone = doc.documentElement.cloneNode(true);
+
+          clone.querySelectorAll("#local-html-editor-style").forEach((node) => node.remove());
+          clone.querySelectorAll('[data-editor-target="true"]').forEach((node) => {
+            node.removeAttribute("contenteditable");
+            node.removeAttribute("spellcheck");
+            node.removeAttribute("data-editor-target");
+            node.removeAttribute("data-editor-id");
+            node.removeAttribute("data-editor-selected");
+          });
+
+          return "<!DOCTYPE html>\n" + clone.outerHTML;
+        }
+
+        getFrameDocument() {
+          return this.frame.contentDocument;
+        }
+
+        getEditableCount() {
+          const doc = this.getFrameDocument();
+          return doc ? doc.querySelectorAll('[data-editor-target="true"]').length : 0;
+        }
+
+        getStorageKey() {
+          return this.storagePrefix + this.fileName;
+        }
+
+        getSavedSnapshot() {
+          return this.fileName ? localStorage.getItem(this.getStorageKey()) : null;
+        }
+
+        updateButtons() {
+          const enabled = this.isLoaded;
+          [this.editToggle, this.saveButton, this.exportButton, this.resetButton].forEach((button) => {
+            button.disabled = !enabled;
+          });
+          this.editToggle.textContent = "进入编辑";
+        }
+
+        selectNode(node) {
+          const doc = this.getFrameDocument();
+          if (doc) {
+            doc.querySelectorAll('[data-editor-selected="true"]').forEach((item) => {
+              item.removeAttribute("data-editor-selected");
+            });
+          }
+
+          this.selectedNode = node;
+          if (this.selectedNode) {
+            this.selectedNode.setAttribute("data-editor-selected", "true");
+          }
+          this.updateStyleControls();
+        }
+
+        updateStyleControls() {
+          const enabled = this.isLoaded && this.isEditMode && Boolean(this.selectedNode);
+          [
+            this.fontDown,
+            this.fontUp,
+            this.weightNormal,
+            this.weightBold,
+            this.colorInput,
+            this.resetTextStyle,
+            ...this.alignButtons
+          ].forEach((control) => {
+            control.disabled = !enabled;
+          });
+
+          if (!enabled) {
+            this.selectionStatus.textContent = this.isEditMode ? "请先点选一个文本块" : "未选中文本块";
+            this.fontSizeValue.textContent = "";
+            this.weightNormal.classList.remove("active");
+            this.weightBold.classList.remove("active");
+            this.alignButtons.forEach((button) => button.classList.remove("active"));
+            return;
+          }
+
+          const styles = this.getSelectedStyles();
+          this.selectionStatus.textContent = `已选中：${this.selectedNode.tagName.toLowerCase()} · ${this.selectedNode.textContent.trim().slice(0, 18) || "空文本"}`;
+          this.fontSizeValue.textContent = `${Math.round(styles.fontSize)}px`;
+          this.colorInput.value = styles.colorHex;
+          this.weightNormal.classList.toggle("active", styles.fontWeight < 600);
+          this.weightBold.classList.toggle("active", styles.fontWeight >= 600);
+          this.alignButtons.forEach((button) => {
+            button.classList.toggle("active", button.dataset.align === styles.textAlign);
+          });
+        }
+
+        getSelectedStyles() {
+          const computed = this.getFrameDocument().defaultView.getComputedStyle(this.selectedNode);
+          return {
+            fontSize: parseFloat(computed.fontSize) || 16,
+            fontWeight: parseInt(computed.fontWeight, 10) || 400,
+            textAlign: computed.textAlign === "start" ? "left" : computed.textAlign,
+            colorHex: this.rgbToHex(computed.color)
+          };
+        }
+
+        adjustFontSize(delta) {
+          if (!this.selectedNode) return;
+          const current = this.getSelectedStyles().fontSize;
+          const next = Math.max(10, Math.min(96, current + delta));
+          this.selectedNode.style.fontSize = `${next}px`;
+          this.modePill.textContent = "Unsaved Changes";
+          this.updateStyleControls();
+        }
+
+        applyFontWeight(weight) {
+          if (!this.selectedNode) return;
+          this.selectedNode.style.fontWeight = weight;
+          this.modePill.textContent = "Unsaved Changes";
+          this.updateStyleControls();
+        }
+
+        applyColor(color) {
+          if (!this.selectedNode) return;
+          this.selectedNode.style.color = color;
+          this.modePill.textContent = "Unsaved Changes";
+          this.updateStyleControls();
+        }
+
+        applyTextAlign(align) {
+          if (!this.selectedNode) return;
+          this.selectedNode.style.textAlign = align;
+          this.modePill.textContent = "Unsaved Changes";
+          this.updateStyleControls();
+        }
+
+        resetSelectedTextStyle() {
+          if (!this.selectedNode) return;
+          this.selectedNode.style.removeProperty("font-size");
+          this.selectedNode.style.removeProperty("font-weight");
+          this.selectedNode.style.removeProperty("color");
+          this.selectedNode.style.removeProperty("text-align");
+          if (!this.selectedNode.getAttribute("style")?.trim()) {
+            this.selectedNode.removeAttribute("style");
+          }
+          this.modePill.textContent = "Unsaved Changes";
+          this.updateStyleControls();
+        }
+
+        rgbToHex(color) {
+          const matches = color.match(/\d+/g);
+          if (!matches || matches.length < 3) return "#151515";
+          const [r, g, b] = matches.slice(0, 3).map((value) => Number(value).toString(16).padStart(2, "0"));
+          return `#${r}${g}${b}`;
+        }
+
+        renderMeta(editableCount, hasSnapshot) {
+          this.metaList.innerHTML = `
+            <div>文件名：${this.fileName || "未载入"}</div>
+            <div>可编辑节点：${editableCount}</div>
+            <div>本地快照：${hasSnapshot ? "已保存" : "未保存"}</div>
+          `;
+        }
+
+        status(message) {
+          this.statusText.textContent = message;
+        }
+      }
+
+      window.__localEditor = new LocalHtmlTextEditor();
+    </script>
+  </body>
+</html>
